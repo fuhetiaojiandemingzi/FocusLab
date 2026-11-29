@@ -1,5 +1,5 @@
 /* FocusLab 离线缓存:页面走网络优先(更新即时生效),静态资源走缓存优先 */
-const CACHE = 'focuslab-v4';
+const CACHE = 'focuslab-v5';
 const CORE = [
   './',
   './index.html',

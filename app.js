@@ -155,11 +155,16 @@ const Pomo = {
   running: false,
   round: 1,
   timer: null,
+  endAt: 0,          // 运行中:结束的绝对时间戳(ms)
 
   init() {
     $('pomoStart').addEventListener('click', () => Pomo.toggle());
     $('pomoReset').addEventListener('click', () => Pomo.reset());
     $('pomoSkip').addEventListener('click', () => Pomo.skip());
+    // 后台标签页的定时器会被浏览器降频,切回前台时立即按真实时间校正
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && Pomo.running) Pomo.tick();
+    });
     Pomo.render();
   },
 
@@ -173,21 +178,27 @@ const Pomo = {
 
   start() {
     Pomo.running = true;
+    Pomo.endAt = Date.now() + Pomo.remaining * 1000;
     $('pomoStart').textContent = '暂停';
-    Pomo.timer = setInterval(() => {
-      Pomo.remaining--;
-      if (Pomo.remaining <= 0) {
-        Pomo.complete();
-        return;
-      }
-      Pomo.render();
-    }, 1000);
+    clearInterval(Pomo.timer);
+    Pomo.timer = setInterval(Pomo.tick, 500);
+    Pomo.tick();
+  },
+
+  // 剩余时间由绝对时间算出:切标签页、锁屏、电脑休眠后回来依然准确
+  tick() {
+    Pomo.remaining = Math.max(0, Math.ceil((Pomo.endAt - Date.now()) / 1000));
+    if (Pomo.remaining <= 0) Pomo.complete();
+    else Pomo.render();
   },
 
   pause() {
+    if (Pomo.running) Pomo.remaining = Math.max(0, Math.ceil((Pomo.endAt - Date.now()) / 1000));
     Pomo.running = false;
-    $('pomoStart').textContent = '继续';
+    Pomo.endAt = 0;
     clearInterval(Pomo.timer);
+    $('pomoStart').textContent = '继续';
+    Pomo.render();
   },
 
   reset() {
@@ -198,22 +209,26 @@ const Pomo = {
   },
 
   skip() {
-    Pomo.complete();
+    Pomo.complete(true);
   },
 
-  complete() {
+  complete(skipped) {
     clearInterval(Pomo.timer);
     Pomo.running = false;
+    Pomo.endAt = 0;
     if (Pomo.mode === 'focus') {
-      // 完成一次专注:计入统计
-      Store.set('todayFocus', Store.get('todayFocus', 0) + 1);
-      Store.set('totalMinutes', Store.get('totalMinutes', 0) + 25);
-      refreshStats();
-      toast('专注完成!休息一下 ☕');
+      if (skipped) {
+        toast('已跳过本次专注');   // 跳过不计数
+      } else {
+        Store.set('todayFocus', Store.get('todayFocus', 0) + 1);
+        Store.set('totalMinutes', Store.get('totalMinutes', 0) + 25);
+        refreshStats();
+        toast('专注完成!休息一下 ☕');
+      }
       Pomo.mode = 'break';
       Pomo.remaining = Pomo.BREAK;
     } else {
-      toast('休息结束,进入第 ' + (Pomo.round + 1) + ' 轮');
+      if (!skipped) toast('休息结束,进入第 ' + (Pomo.round + 1) + ' 轮');
       Pomo.mode = 'focus';
       Pomo.remaining = Pomo.FOCUS;
       Pomo.round++;
@@ -231,6 +246,10 @@ const Pomo = {
     const ring = $('pomoRing');
     ring.style.strokeDashoffset = RING_LEN * (1 - progress);
     ring.style.stroke = Pomo.mode === 'focus' ? 'var(--accent)' : 'var(--accent-2)';
+    // 标签栏同步显示倒计时,切去别的页面也能看见
+    document.title = Pomo.running
+      ? `${fmtTime(Pomo.remaining)} · ${Pomo.mode === 'focus' ? '专注' : '休息'} · FocusLab`
+      : 'FocusLab · 专注训练';
   }
 };
 
